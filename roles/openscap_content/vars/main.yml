@@ -5,11 +5,13 @@ openscap_packages:
     - openscap-scanner
     - ssg-debian
     - bzip2
+    - unzip
   Ubuntu:
     - openscap-scanner
     - ssg-base
     - ssg-debderived
     - bzip2
+    - unzip
 
 # Імена DataStream-файлів із профілями безпеки для кожного дистрибутива.
 openscap_datastream:
