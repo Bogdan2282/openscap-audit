@@ -45,3 +45,79 @@
     msg: >-
       Installed packages: {{ openscap_packages[ansible_distribution] }}.
       Downloaded and extracted OVAL definitions to {{ oval_definitions_file }}.
+
+# --- Fallback: завантаження upstream DataStream, якщо пакетний відсутній ---
+
+# Перевіряє, чи пакетний DataStream існує за очікуваним шляхом.
+- name: Check if packaged DataStream exists
+  ansible.builtin.stat:
+    path: "{{ openscap_datastream_path }}"
+  register: ds_packaged
+
+# Якщо пакетного DataStream немає — завантажує upstream SSG із GitHub Releases.
+- name: Download and install upstream DataStream when packaged one is missing
+  when: not ds_packaged.stat.exists
+  block:
+    - name: Create temporary directory for SSG download
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: ssg
+      register: ssg_tmp
+
+    - name: Download SSG release archive
+      ansible.builtin.get_url:
+        url: >-
+          https://github.com/ComplianceAsCode/content/releases/download/v{{ ssg_upstream_version }}/scap-security-guide-{{ ssg_upstream_version }}.zip
+        dest: "{{ ssg_tmp.path }}/ssg.zip"
+        mode: '0644'
+        timeout: 300
+
+    - name: Extract only the required DataStream file
+      ansible.builtin.unarchive:
+        src: "{{ ssg_tmp.path }}/ssg.zip"
+        dest: "{{ ssg_tmp.path }}"
+        remote_src: true
+        include:
+          - "{{ openscap_datastream[ansible_distribution] }}"
+
+    - name: Ensure SSG content directory exists
+      ansible.builtin.file:
+        path: "/usr/share/xml/scap/ssg/content"
+        state: directory
+        mode: '0755'
+
+    - name: Copy DataStream to system directory
+      ansible.builtin.copy:
+        src: "{{ ssg_tmp.path }}/{{ openscap_datastream[ansible_distribution] }}"
+        dest: "{{ openscap_datastream_path }}"
+        remote_src: true
+        mode: '0644'
+
+    - name: Show that upstream DataStream was installed
+      ansible.builtin.debug:
+        msg: >-
+          DataStream {{ openscap_datastream[ansible_distribution] }}
+          завантажено з upstream SSG v{{ ssg_upstream_version }}
+          і розміщено в {{ openscap_datastream_path }}.
+
+  always:
+    - name: Clean up SSG temporary directory
+      ansible.builtin.file:
+        path: "{{ ssg_tmp.path }}"
+        state: absent
+      when: ssg_tmp is defined and ssg_tmp.path is defined
+
+# Фінальна перевірка: DataStream має існувати після fallback.
+- name: Confirm DataStream is available after fallback
+  ansible.builtin.stat:
+    path: "{{ openscap_datastream_path }}"
+  register: ds_final
+
+# Якщо після fallback файлу все ще немає — явна помилка з підказкою.
+- name: Fail if DataStream still missing after fallback
+  ansible.builtin.fail:
+    msg: >-
+      DataStream {{ openscap_datastream_path }} відсутній на {{ inventory_hostname }}
+      навіть після fallback-завантаження. Перевірте доступ до GitHub і версію
+      ssg_upstream_version ({{ ssg_upstream_version }}).
+  when: not ds_final.stat.exists
