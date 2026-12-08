@@ -1,11 +1,8 @@
 ---
+# Змінна profile_id надходить із AWX Survey (extra_vars); типове значення — cis_level1_server.
 - name: OpenSCAP audit on Linux targets
   hosts: all
   become: true
-  vars:
-    profile_id: "{{ profile_id | default('cis_level1_server') }}"
-  tasks:
-    - name: Show selected CIS profile
-      ansible.builtin.debug:
-        msg: "Selected profile: {{ profile_id }}"
-    # Тут пізніше будуть завдання oscap xccdf eval (підрозділ 3.3)
+  gather_facts: true
+  roles:
+    - openscap_content

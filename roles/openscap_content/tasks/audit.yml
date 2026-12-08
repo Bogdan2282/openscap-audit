@@ -1,0 +1,68 @@
+---
+# Фіксує час запуску для каталогів звітів цього аудиту.
+- name: Set audit timestamp
+  ansible.builtin.set_fact:
+    timestamp: "{{ ansible_date_time.iso8601_basic_short }}"
+
+# Створює каталог звітів XCCDF.
+- name: Create XCCDF report directory
+  ansible.builtin.file:
+    path: "{{ openscap_report_dir }}/{{ inventory_hostname }}/{{ timestamp }}/xccdf"
+    state: directory
+    mode: '0755'
+  register: xccdf_dir
+
+# Створює каталог звітів OVAL.
+- name: Create OVAL report directory
+  ansible.builtin.file:
+    path: "{{ openscap_report_dir }}/{{ inventory_hostname }}/{{ timestamp }}/oval"
+    state: directory
+    mode: '0755'
+  register: oval_dir
+
+# Коди 0 (compliant) і 2 (non-compliant) означають успішне завершення аудиту.
+- name: "Run XCCDF evaluation with profile {{ profile_id }}"
+  ansible.builtin.command:
+    cmd: >-
+      oscap xccdf eval
+      --profile {{ profile_id }}
+      --results-arf {{ xccdf_dir.path }}/report.arf.xml
+      --report {{ xccdf_dir.path }}/report.html
+      --oval-results
+      {{ openscap_datastream_path }}
+  register: oscap_xccdf
+  changed_when: oscap_xccdf.rc == 2
+  failed_when: oscap_xccdf.rc not in [0, 2]
+
+# Виконує OVAL-перевірку встановлених пакетів на відомі вразливості.
+- name: Run OVAL vulnerability evaluation
+  ansible.builtin.command:
+    cmd: >-
+      oscap oval eval
+      --results {{ oval_dir.path }}/results.xml
+      --report {{ oval_dir.path }}/report.html
+      {{ oval_definitions_file }}
+  register: oscap_oval
+  changed_when: oscap_oval.rc == 2
+  failed_when: oscap_oval.rc not in [0, 2]
+
+# awx_job_id — magic-змінна AWX; значення local використовується під час запуску поза AWX.
+- name: Fetch reports to AWX artifacts
+  ansible.builtin.fetch:
+    src: "{{ item.src }}"
+    dest: "/runner/artifacts/{{ awx_job_id | default('local') }}/reports/{{ inventory_hostname }}/{{ item.dest }}"
+    flat: true
+  loop:
+    - src: "{{ xccdf_dir.path }}/report.arf.xml"
+      dest: "xccdf-report.arf.xml"
+    - src: "{{ xccdf_dir.path }}/report.html"
+      dest: "xccdf-report.html"
+    - src: "{{ oval_dir.path }}/results.xml"
+      dest: "oval-report.xml"
+    - src: "{{ oval_dir.path }}/report.html"
+      dest: "oval-report.html"
+
+# Виводить розташування створених звітів на цільовому вузлі.
+- name: Show report locations
+  ansible.builtin.debug:
+    msg: "Reports saved to {{ xccdf_dir.path }} and {{ oval_dir.path }}."

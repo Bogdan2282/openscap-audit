@@ -1,0 +1,47 @@
+---
+# Встановлює пакети OpenSCAP і SCAP-контент для поточного дистрибутива.
+- name: Install OpenSCAP packages for {{ ansible_distribution }}
+  ansible.builtin.apt:
+    name: "{{ openscap_packages[ansible_distribution] }}"
+    state: present
+    update_cache: true
+  register: install_result
+  retries: 3
+  delay: 5
+  until: install_result is succeeded
+
+# Створює базовий каталог для звітів аудиту на цільовому вузлі.
+- name: Ensure reports directory exists
+  ansible.builtin.file:
+    path: "{{ openscap_report_dir }}"
+    state: directory
+    mode: '0755'
+
+# Створює каталог для розпакованих вендорських OVAL-визначень.
+- name: Ensure OVAL cache directory exists
+  ansible.builtin.file:
+    path: "{{ oval_cache_dir }}"
+    state: directory
+    mode: '0755'
+
+# Завантажує стиснений файл OVAL-визначень від постачальника дистрибутива.
+- name: Download vendor OVAL definitions for {{ ansible_distribution }}
+  ansible.builtin.get_url:
+    url: "{{ oval_definitions_url[ansible_distribution] }}"
+    dest: "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
+    mode: '0644'
+
+# Розпаковує OVAL-файл; creates пропускає команду, якщо цільовий файл уже існує.
+- name: Extract vendor OVAL definitions
+  ansible.builtin.shell:
+    cmd: >-
+      bzip2 -dc "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
+      > "{{ oval_definitions_file }}"
+    creates: "{{ oval_definitions_file }}"
+
+# Виводить перелік встановлених пакетів і шлях до OVAL-файлу.
+- name: Show installed packages and OVAL definitions
+  ansible.builtin.debug:
+    msg: >-
+      Installed packages: {{ openscap_packages[ansible_distribution] }}.
+      Downloaded and extracted OVAL definitions to {{ oval_definitions_file }}.

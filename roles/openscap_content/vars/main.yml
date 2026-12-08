@@ -1,0 +1,26 @@
+---
+# Пакети OpenSCAP і SCAP-контент, які встановлюються для кожного дистрибутива.
+openscap_packages:
+  Debian:
+    - openscap-scanner
+    - ssg-debian
+  Ubuntu:
+    - openscap-scanner
+    - ssg-base
+    - ssg-debderived
+
+# Імена DataStream-файлів із профілями безпеки для кожного дистрибутива.
+openscap_datastream:
+  Debian: "ssg-debian12-ds.xml"
+  Ubuntu: "ssg-ubuntu2404-ds.xml"
+
+# URL вендорських OVAL-визначень для пошуку CVE в кожному дистрибутиві.
+oval_definitions_url:
+  Debian: "https://www.debian.org/security/oval/oval-definitions-bookworm.xml.bz2"
+  Ubuntu: "https://security-metadata.canonical.com/oval/com.ubuntu.noble.cve.oval.xml.bz2"
+
+# Повний шлях до DataStream-файлу на цільовому вузлі.
+openscap_datastream_path: "/usr/share/xml/scap/ssg/content/{{ openscap_datastream[ansible_distribution] }}"
+
+# Шлях для збереження розпакованого OVAL-файлу з назвою за дистрибутивом.
+oval_definitions_file: "{{ oval_cache_dir }}/oval-{{ ansible_distribution | lower }}.xml"
