@@ -51,7 +51,7 @@
 # --- OVAL-аудит: спочатку XML без HTML, потім HTML окремо ---
 # Це суттєво зменшує пікове споживання RAM, оскільки генерація HTML —
 # найбільш ресурсомістка частина oscap.
-- name: Run OVAL vulnerability evaluation (XML results only)
+- name: Run OVAL vulnerability evaluation (thin results, no syschar)
   ansible.builtin.command:
     cmd: >-
       oscap oval eval
