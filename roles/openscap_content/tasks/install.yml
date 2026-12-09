@@ -72,6 +72,10 @@
         dest: "{{ ssg_tmp.path }}/ssg.zip"
         mode: '0644'
         timeout: 300
+        checksum: >-
+          {{ ('sha256:' + ssg_archive_checksum)
+              if (ssg_archive_checksum is defined and ssg_archive_checksum | length > 0)
+              else omit }}
 
     # Розпаковуємо ВЕСЬ архів (без include), щоб не залежати від його внутрішньої структури
     - name: Extract full SSG archive
