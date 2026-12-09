@@ -1,3 +1,4 @@
+
 ---
 # Фіксує час запуску для каталогів звітів цього аудиту.
 - name: Set audit timestamp
@@ -20,82 +21,128 @@
     mode: '0755'
   register: oval_dir
 
-# --- XCCDF-аудит: спочатку ARF без HTML, потім HTML окремо ---
-- name: "Run XCCDF evaluation with profile {{ profile_id }} (ARF only)"
+# --------------------------------------------------
+# XCCDF-аудит
+# --------------------------------------------------
+
+- name: "Run XCCDF evaluation with profile {{ profile_id }}"
   ansible.builtin.command:
-    cmd: >-
-      oscap xccdf eval
-      --profile {{ profile_id }}
-      --results-arf {{ xccdf_dir.path }}/report.arf.xml
-      --oval-results
-      {{ openscap_datastream_path }}
+    argv:
+      - oscap
+      - xccdf
+      - eval
+      - --profile
+      - "{{ profile_id }}"
+      - --results-arf
+      - "{{ xccdf_dir.path }}/report.arf.xml"
+      - --oval-results
+      - "{{ openscap_datastream_path }}"
   environment:
     OSCAP_PROBE_MEMORY_USAGE_RATIO: "0.3"
   register: oscap_xccdf
-  changed_when: oscap_xccdf.rc == 2
+  changed_when: false
   failed_when: oscap_xccdf.rc not in [0, 2]
 
-# Генерує HTML-звіт XCCDF з готового ARF-файлу.
+# Генерує HTML-звіт XCCDF із готового ARF-файлу.
 - name: Generate XCCDF HTML report from ARF
-  ansible.builtin.shell:
-    cmd: >-
-      oscap xccdf generate report
-      {{ xccdf_dir.path }}/report.arf.xml
-      > {{ xccdf_dir.path }}/report.html
-  changed_when: true
+  ansible.builtin.command:
+    argv:
+      - oscap
+      - xccdf
+      - generate
+      - report
+      - "{{ xccdf_dir.path }}/report.arf.xml"
+  register: xccdf_html
+  changed_when: false
   when: oscap_xccdf is succeeded
 
-# --- OVAL-аудит: спочатку XML, потім HTML окремо ---
-# --directives (thin) зменшує розмір results.xml.
-# --without-syschar НЕ використовується, бо в комбінації з thin він
-# призводить до того, що oscap повертає rc=0, але не створює файл.
-- name: Run OVAL vulnerability evaluation (thin results)
+# Зберігає HTML-звіт у файл.
+- name: Save XCCDF HTML report
+  ansible.builtin.copy:
+    content: "{{ xccdf_html.stdout }}"
+    dest: "{{ xccdf_dir.path }}/report.html"
+    mode: '0644'
+  when: oscap_xccdf is succeeded
+
+# Перевіряє наявність XCCDF-звітів.
+- name: Check XCCDF report files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ xccdf_dir.path }}/report.arf.xml"
+    - "{{ xccdf_dir.path }}/report.html"
+  register: xccdf_report_files
+
+# Завершує завдання з помилкою, якщо звіт відсутній або порожній.
+- name: Fail if XCCDF reports were not generated
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.size | int > 0
+    fail_msg: "XCCDF report was not generated: {{ item.item }}"
+  loop: "{{ xccdf_report_files.results }}"
+
+# --------------------------------------------------
+# OVAL-аудит вразливостей
+# --------------------------------------------------
+
+- name: Run OVAL vulnerability evaluation
   ansible.builtin.command:
-    cmd: >-
-      oscap oval eval
-      --directives {{ role_path }}/files/oval-directives.xml
-      --results {{ oval_dir.path }}/results.xml
-      {{ oval_definitions_file }}
+    argv:
+      - oscap
+      - oval
+      - eval
+      - --directives
+      - "{{ role_path }}/files/oval-directives.xml"
+      - --results
+      - "{{ oval_dir.path }}/results.xml"
+      - --report
+      - "{{ oval_dir.path }}/report.html"
+      - "{{ oval_definitions_file }}"
   environment:
     OSCAP_PROBE_MEMORY_USAGE_RATIO: "0.3"
   register: oscap_oval
-  changed_when: oscap_oval.rc == 2
-  failed_when: oscap_oval.rc not in [0, 2]
+  changed_when: false
+  failed_when: oscap_oval.rc != 0
 
-# Перевіряє, чи створився results.xml (може не створитися, якщо всі
-# визначення false і thin не включає syschar).
-- name: Check if OVAL results file exists
+# Перевіряє наявність OVAL XML та HTML.
+- name: Check OVAL report files
   ansible.builtin.stat:
-    path: "{{ oval_dir.path }}/results.xml"
-  register: oval_results_stat
-
-# Генерує HTML-звіт OVAL лише якщо results.xml існує.
-- name: Generate OVAL HTML report from XML results
-  ansible.builtin.shell:
-    cmd: >-
-      oscap oval generate report
-      {{ oval_dir.path }}/results.xml
-      > {{ oval_dir.path }}/report.html
-  changed_when: true
-  when: oval_results_stat.stat.exists
-
-# awx_job_id — magic-змінна AWX; значення local використовується під час запуску поза AWX.
-- name: Fetch reports to AWX artifacts
-  ansible.builtin.fetch:
-    src: "{{ item.src }}"
-    dest: "/runner/artifacts/{{ awx_job_id | default('local') }}/reports/{{ inventory_hostname }}/{{ item.dest }}"
-    flat: true
+    path: "{{ item }}"
   loop:
-    - src: "{{ xccdf_dir.path }}/report.arf.xml"
-      dest: "xccdf-report.arf.xml"
-    - src: "{{ xccdf_dir.path }}/report.html"
-      dest: "xccdf-report.html"
-    - src: "{{ oval_dir.path }}/results.xml"
-      dest: "oval-report.xml"
-    - src: "{{ oval_dir.path }}/report.html"
-      dest: "oval-report.html"
+    - "{{ oval_dir.path }}/results.xml"
+    - "{{ oval_dir.path }}/report.html"
+  register: oval_report_files
 
-# Виводить розташування створених звітів на цільовому вузлі.
+# Завершує завдання з помилкою, якщо OVAL-звіт не створено.
+- name: Fail if OVAL reports were not generated
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+      - item.stat.size | int > 0
+    fail_msg: "OVAL report was not generated: {{ item.item }}"
+  loop: "{{ oval_report_files.results }}"
+
+# --------------------------------------------------
+# Підсумкова інформація
+# --------------------------------------------------
+
+- name: Show XCCDF audit result
+  ansible.builtin.debug:
+    msg:
+      - "XCCDF audit completed."
+      - "Return code: {{ oscap_xccdf.rc }}"
+      - "ARF report: {{ xccdf_dir.path }}/report.arf.xml"
+      - "HTML report: {{ xccdf_dir.path }}/report.html"
+
+- name: Show OVAL audit result
+  ansible.builtin.debug:
+    msg:
+      - "OVAL audit completed."
+      - "Return code: {{ oscap_oval.rc }}"
+      - "XML report: {{ oval_dir.path }}/results.xml"
+      - "HTML report: {{ oval_dir.path }}/report.html"
+
 - name: Show report locations
   ansible.builtin.debug:
     msg: "Reports saved to {{ xccdf_dir.path }} and {{ oval_dir.path }}."
