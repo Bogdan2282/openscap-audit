@@ -21,9 +21,6 @@
   register: oval_dir
 
 # --- XCCDF-аудит: спочатку ARF без HTML, потім HTML окремо ---
-# Коди 0 (compliant) і 2 (non-compliant) означають успішне завершення аудиту.
-# Генерацію HTML винесено окремим кроком, щоб зменшити пікове споживання RAM
-# під час eval (актуально для вузлів з обмеженою пам'яттю).
 - name: "Run XCCDF evaluation with profile {{ profile_id }} (ARF only)"
   ansible.builtin.command:
     cmd: >-
@@ -48,10 +45,11 @@
   changed_when: true
   when: oscap_xccdf is succeeded
 
-# --- OVAL-аудит: спочатку XML без HTML, потім HTML окремо ---
-# Це суттєво зменшує пікове споживання RAM, оскільки генерація HTML —
-# найбільш ресурсомістка частина oscap.
-- name: Run OVAL vulnerability evaluation (thin results, no syschar)
+# --- OVAL-аудит: спочатку XML, потім HTML окремо ---
+# --directives (thin) зменшує розмір results.xml.
+# --without-syschar НЕ використовується, бо в комбінації з thin він
+# призводить до того, що oscap повертає rc=0, але не створює файл.
+- name: Run OVAL vulnerability evaluation (thin results)
   ansible.builtin.command:
     cmd: >-
       oscap oval eval
@@ -64,15 +62,22 @@
   changed_when: oscap_oval.rc == 2
   failed_when: oscap_oval.rc not in [0, 2]
 
-# Генерує HTML-звіт OVAL з готового XML.
+# Перевіряє, чи створився results.xml (може не створитися, якщо всі
+# визначення false і thin не включає syschar).
+- name: Check if OVAL results file exists
+  ansible.builtin.stat:
+    path: "{{ oval_dir.path }}/results.xml"
+  register: oval_results_stat
+
+# Генерує HTML-звіт OVAL лише якщо results.xml існує.
 - name: Generate OVAL HTML report from XML results
   ansible.builtin.shell:
     cmd: >-
       oscap oval generate report
       {{ oval_dir.path }}/results.xml
-      > {{ oval_dir.path }}/report.html 
+      > {{ oval_dir.path }}/report.html
   changed_when: true
-  when: oscap_oval is succeeded
+  when: oval_results_stat.stat.exists
 
 # awx_job_id — magic-змінна AWX; значення local використовується під час запуску поза AWX.
 - name: Fetch reports to AWX artifacts
