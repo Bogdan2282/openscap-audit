@@ -55,6 +55,8 @@
   ansible.builtin.command:
     cmd: >-
       oscap oval eval
+      --directives {{ role_path }}/files/oval-directives.xml
+      --without-syschar
       --results {{ oval_dir.path }}/results.xml
       {{ oval_definitions_file }}
   environment:
@@ -69,7 +71,7 @@
     cmd: >-
       oscap oval generate report
       {{ oval_dir.path }}/results.xml
-      > {{ oval_dir.path }}/report.html
+      > {{ oval_dir.path }}/report.html 
   changed_when: true
   when: oscap_oval is succeeded
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<oval_directives xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:oval="http://oval.mitre.org/XMLSchema/oval-common-5"
+    xmlns:oval-res="http://oval.mitre.org/XMLSchema/oval-results-5"
+    xmlns="http://oval.mitre.org/XMLSchema/oval-directives-5"
+    xsi:schemaLocation="http://oval.mitre.org/XMLSchema/oval-results-5 oval-results-schema.xsd
+                        http://oval.mitre.org/XMLSchema/oval-common-5 oval-common-schema.xsd">
+  <directives include_source_definitions="true">
+    <oval-res:definition_true reported="true" content="thin"/>
+    <oval-res:definition_false reported="true" content="thin"/>
+    <oval-res:definition_error reported="true" content="thin"/>
+    <oval-res:definition_not_evaluated reported="true" content="thin"/>
+  </directives>
+</oval_directives>
