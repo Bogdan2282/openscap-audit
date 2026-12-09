@@ -72,13 +72,28 @@
         mode: '0644'
         timeout: 300
 
-    - name: Extract only the required DataStream file
+    # Розпаковуємо ВЕСЬ архів (без include), щоб не залежати від його внутрішньої структури
+    - name: Extract full SSG archive
       ansible.builtin.unarchive:
         src: "{{ ssg_tmp.path }}/ssg.zip"
         dest: "{{ ssg_tmp.path }}"
         remote_src: true
-        include:
-          - "{{ openscap_datastream[ansible_distribution] }}"
+
+    # Знаходимо фактичний шлях до потрібного DataStream (він може бути в підкаталозі)
+    - name: Find the required DataStream file in the extracted archive
+      ansible.builtin.find:
+        paths: "{{ ssg_tmp.path }}"
+        patterns: "{{ openscap_datastream[ansible_distribution] }}"
+        recurse: true
+      register: ds_found
+
+    - name: Fail if DataStream is not found in the archive
+      ansible.builtin.fail:
+        msg: >-
+          Не вдалося знайти {{ openscap_datastream[ansible_distribution] }}
+          в архіві scap-security-guide-{{ ssg_upstream_version }}.zip.
+          Перевірте, чи версія SSG містить файл для {{ ansible_distribution }}.
+      when: ds_found.matched == 0
 
     - name: Ensure SSG content directory exists
       ansible.builtin.file:
@@ -88,7 +103,7 @@
 
     - name: Copy DataStream to system directory
       ansible.builtin.copy:
-        src: "{{ ssg_tmp.path }}/{{ openscap_datastream[ansible_distribution] }}"
+        src: "{{ ds_found.files[0].path }}"
         dest: "{{ openscap_datastream_path }}"
         remote_src: true
         mode: '0644'
