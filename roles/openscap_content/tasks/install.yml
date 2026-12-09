@@ -31,13 +31,14 @@
     dest: "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
     mode: '0644'
 
-# Розпаковує OVAL-файл; creates пропускає команду, якщо цільовий файл уже існує.
+# Розпаковує OVAL-файл. Без creates: — розпакування ідемпотентне,
+# а creates: міг пропустити розпакування, якщо попередній запуск
+# створив порожній файл (наприклад, коли bzip2 ще не був встановлений).
 - name: Extract vendor OVAL definitions
   ansible.builtin.shell:
     cmd: >-
       bzip2 -dc "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
       > "{{ oval_definitions_file }}"
-    creates: "{{ oval_definitions_file }}"
 
 # Виводить перелік встановлених пакетів і шлях до OVAL-файлу.
 - name: Show installed packages and OVAL definitions

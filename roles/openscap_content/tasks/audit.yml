@@ -20,31 +20,58 @@
     mode: '0755'
   register: oval_dir
 
+# --- XCCDF-аудит: спочатку ARF без HTML, потім HTML окремо ---
 # Коди 0 (compliant) і 2 (non-compliant) означають успішне завершення аудиту.
-- name: "Run XCCDF evaluation with profile {{ profile_id }}"
+# Генерацію HTML винесено окремим кроком, щоб зменшити пікове споживання RAM
+# під час eval (актуально для вузлів з обмеженою пам'яттю).
+- name: "Run XCCDF evaluation with profile {{ profile_id }} (ARF only)"
   ansible.builtin.command:
     cmd: >-
       oscap xccdf eval
       --profile {{ profile_id }}
       --results-arf {{ xccdf_dir.path }}/report.arf.xml
-      --report {{ xccdf_dir.path }}/report.html
       --oval-results
       {{ openscap_datastream_path }}
+  environment:
+    OSCAP_PROBE_MEMORY_USAGE_RATIO: "0.3"
   register: oscap_xccdf
   changed_when: oscap_xccdf.rc == 2
   failed_when: oscap_xccdf.rc not in [0, 2]
 
-# Виконує OVAL-перевірку встановлених пакетів на відомі вразливості.
-- name: Run OVAL vulnerability evaluation
+# Генерує HTML-звіт XCCDF з готового ARF-файлу.
+- name: Generate XCCDF HTML report from ARF
+  ansible.builtin.shell:
+    cmd: >-
+      oscap xccdf generate report
+      {{ xccdf_dir.path }}/report.arf.xml
+      > {{ xccdf_dir.path }}/report.html
+  changed_when: true
+  when: oscap_xccdf is succeeded
+
+# --- OVAL-аудит: спочатку XML без HTML, потім HTML окремо ---
+# Це суттєво зменшує пікове споживання RAM, оскільки генерація HTML —
+# найбільш ресурсомістка частина oscap.
+- name: Run OVAL vulnerability evaluation (XML results only)
   ansible.builtin.command:
     cmd: >-
       oscap oval eval
       --results {{ oval_dir.path }}/results.xml
-      --report {{ oval_dir.path }}/report.html
       {{ oval_definitions_file }}
+  environment:
+    OSCAP_PROBE_MEMORY_USAGE_RATIO: "0.3"
   register: oscap_oval
   changed_when: oscap_oval.rc == 2
   failed_when: oscap_oval.rc not in [0, 2]
+
+# Генерує HTML-звіт OVAL з готового XML.
+- name: Generate OVAL HTML report from XML results
+  ansible.builtin.shell:
+    cmd: >-
+      oscap oval generate report
+      {{ oval_dir.path }}/results.xml
+      > {{ oval_dir.path }}/report.html
+  changed_when: true
+  when: oscap_oval is succeeded
 
 # awx_job_id — magic-змінна AWX; значення local використовується під час запуску поза AWX.
 - name: Fetch reports to AWX artifacts
