@@ -1,0 +1,13 @@
+---
+openscap_remediate_phase: prepare
+
+openscap_report_dir: "/var/log/openscap"
+openscap_remediation_dir: "/var/lib/openscap/remediations"
+openscap_remediation_apply_dir: "/var/lib/openscap/reviewed-remediations"
+
+profile_id: "cis_level1_server"
+
+remediation_apply_enabled: false
+remediation_check_mode: true
+oval_apply_enabled: false
+xccdf_apply_tasks_file: ""

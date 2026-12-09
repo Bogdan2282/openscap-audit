@@ -1,0 +1,85 @@
+---
+- name: Extract generated tasks for reviewed application
+  ansible.builtin.copy:
+    dest: "{{ openscap_xccdf_tasks }}"
+    mode: '0640'
+    content: >-
+      {{
+        (openscap_xccdf_playbook_slurp.content | b64decode)
+        | openscap_extract_tasks
+      }}
+  when:
+    - openscap_xccdf_playbook_summary.has_play | default(false)
+    - openscap_xccdf_playbook_summary.task_count | default(0) | int > 0
+
+- name: Run Ansible syntax check on generated XCCDF playbook
+  ansible.builtin.command:
+    argv:
+      - ansible-playbook
+      - --syntax-check
+      - -i
+      - localhost,
+      - "{{ openscap_xccdf_playbook }}"
+  register: openscap_xccdf_syntax
+  changed_when: false
+  failed_when: false
+  when: openscap_xccdf_playbook_summary.has_play | default(false)
+
+- name: Write XCCDF preparation summary
+  ansible.builtin.copy:
+    dest: "{{ openscap_remediation_output.path }}/xccdf-summary.json"
+    mode: '0640'
+    content: >-
+      {{
+        {
+          'test_result_id': openscap_xccdf_analysis.id,
+          'profile_idref': openscap_xccdf_analysis.profile_idref,
+          'target': openscap_xccdf_analysis.targets,
+          'fail_count': openscap_xccdf_analysis.fail_count,
+          'failed_rule_ids': openscap_xccdf_analysis.failed_rule_ids,
+          'generated_playbook': openscap_xccdf_playbook
+            if openscap_xccdf_playbook_summary.has_play | default(false)
+            else '',
+          'generated_task_file': openscap_xccdf_tasks
+            if (openscap_xccdf_playbook_summary.task_count | default(0) | int > 0)
+            else '',
+          'generated_task_count': openscap_xccdf_playbook_summary.task_count | default(0),
+          'manual_review_rule_ids': openscap_xccdf_analysis.failed_rule_ids,
+          'generation_rc': openscap_xccdf_generate.rc
+            if openscap_xccdf_generate is defined
+            else 0,
+          'generation_stderr': openscap_xccdf_generate.stderr
+            if openscap_xccdf_generate is defined
+            else '',
+          'syntax_check_rc': openscap_xccdf_syntax.rc
+            if openscap_xccdf_syntax is defined
+            else 0,
+          'syntax_check_stderr': openscap_xccdf_syntax.stderr
+            if openscap_xccdf_syntax is defined
+            else ''
+        } | to_nice_json
+      }}
+
+- name: Check generated XCCDF files before transfer
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ openscap_xccdf_playbook }}"
+    - "{{ openscap_xccdf_tasks }}"
+  register: openscap_generated_xccdf_files
+
+- name: Fetch generated XCCDF files to AWX artifacts
+  ansible.builtin.fetch:
+    src: "{{ item.item }}"
+    dest: "/runner/artifacts/{{ awx_job_id | default('local') }}/remediation/{{ inventory_hostname }}/{{ openscap_latest_timestamp }}/"
+    flat: false
+  loop: "{{ openscap_generated_xccdf_files.results }}"
+  when: item.stat.exists | default(false)
+
+- name: Show XCCDF remediation result
+  ansible.builtin.debug:
+    msg:
+      - "Fail rules: {{ openscap_xccdf_analysis.fail_count }}"
+      - "Generated tasks: {{ openscap_xccdf_playbook_summary.task_count | default(0) }}"
+      - "Automatic fix count cannot be mapped exactly to failed rules."
+      - "Generated playbook: {{ openscap_xccdf_playbook }}"

@@ -1,0 +1,9 @@
+---
+- name: Apply approved OpenSCAP remediation
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    openscap_remediate_phase: apply
+  roles:
+    - openscap_remediate

@@ -1,0 +1,14 @@
+---
+- name: Validate remediation phase
+  ansible.builtin.assert:
+    that:
+      - openscap_remediate_phase in ['prepare', 'apply']
+    fail_msg: "openscap_remediate_phase must be either 'prepare' or 'apply'."
+
+- name: Prepare XCCDF and OVAL remediation
+  ansible.builtin.import_tasks: prepare.yml
+  when: openscap_remediate_phase == 'prepare'
+
+- name: Apply reviewed remediation
+  ansible.builtin.import_tasks: apply.yml
+  when: openscap_remediate_phase == 'apply'

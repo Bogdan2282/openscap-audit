@@ -1,0 +1,97 @@
+---
+- name: Validate available audit reports
+  ansible.builtin.import_tasks: validate_reports.yml
+
+- name: Analyze XCCDF independently
+  when:
+    - openscap_report_stats.results[0].stat.exists | default(false)
+    - openscap_report_stats.results[0].stat.size | default(0) | int > 0
+  block:
+    - name: Read latest ARF report
+      ansible.builtin.slurp:
+        src: "{{ openscap_latest_arf }}"
+      register: openscap_arf_slurp
+
+    - name: Analyze matching XCCDF TestResult
+      ansible.builtin.set_fact:
+        openscap_xccdf_analysis: >-
+          {{
+            (openscap_arf_slurp.content | b64decode)
+            | openscap_test_result(
+                profile_id,
+                inventory_hostname,
+                [
+                  ansible_hostname | default(''),
+                  ansible_fqdn | default('')
+                ]
+              )
+          }}
+  rescue:
+    - name: Record ARF analysis error
+      ansible.builtin.set_fact:
+        openscap_xccdf_analysis_error: "{{ ansible_failed_result.msg | default(ansible_failed_result | string) }}"
+        openscap_xccdf_analysis:
+          id: ""
+          fail_count: 0
+          failed_rule_ids: []
+
+- name: Record missing ARF report
+  ansible.builtin.set_fact:
+    openscap_xccdf_analysis_error: "Latest ARF report is missing or empty: {{ openscap_latest_arf }}"
+    openscap_xccdf_analysis:
+      id: ""
+      fail_count: 0
+      failed_rule_ids: []
+  when: openscap_xccdf_analysis is not defined
+
+- name: Analyze latest OVAL report without transferring its full XML
+  ansible.builtin.include_tasks: analyze_oval.yml
+  vars:
+    openscap_oval_report_path: "{{ openscap_latest_oval }}"
+  when:
+    - openscap_report_stats.results[1].stat.exists | default(false)
+    - openscap_report_stats.results[1].stat.size | default(0) | int > 0
+
+- name: Record missing OVAL report
+  ansible.builtin.set_fact:
+    openscap_oval_analysis:
+      true_count: 0
+      true_definition_ids: []
+      definition_counts: {}
+    openscap_oval_analysis_error: "Latest OVAL report is missing or empty: {{ openscap_latest_oval }}"
+  when: openscap_oval_analysis is not defined
+
+- name: Prepare remediation output directory
+  ansible.builtin.file:
+    path: "{{ openscap_remediation_dir }}/{{ inventory_hostname }}/{{ openscap_latest_timestamp }}"
+    state: directory
+    mode: '0750'
+  register: openscap_remediation_output
+
+- name: Generate XCCDF remediation playbook
+  ansible.builtin.import_tasks: generate_xccdf_remediation.yml
+
+- name: Prepare OVAL remediation assessment
+  ansible.builtin.import_tasks: generate_oval_remediation.yml
+
+- name: Validate generated remediation files
+  ansible.builtin.import_tasks: validate_playbooks.yml
+
+- name: Fetch XCCDF and OVAL summaries to AWX artifacts
+  ansible.builtin.fetch:
+    src: "{{ item }}"
+    dest: "/runner/artifacts/{{ awx_job_id | default('local') }}/remediation/{{ inventory_hostname }}/{{ openscap_latest_timestamp }}/"
+    flat: false
+  loop:
+    - "{{ openscap_remediation_output.path }}/xccdf-summary.json"
+    - "{{ openscap_remediation_output.path }}/oval-summary.json"
+
+- name: Display remediation preparation summary
+  ansible.builtin.debug:
+    msg:
+      - "Latest audit: {{ openscap_latest_audit_dir }}"
+      - "TestResult: {{ openscap_xccdf_analysis.id }}"
+      - "XCCDF fail rules: {{ openscap_xccdf_analysis.fail_count }}"
+      - "OVAL true definitions: {{ openscap_oval_analysis.true_count }}"
+      - "OVAL update is a candidate only; APT is not run during preparation."
+      - "Remediation directory: {{ openscap_remediation_output.path }}"

@@ -1,0 +1,29 @@
+---
+- name: Find audit timestamp directories for this target
+  ansible.builtin.find:
+    paths: "{{ openscap_report_dir }}/{{ inventory_hostname }}"
+    recurse: false
+    file_type: directory
+  register: openscap_audit_directories
+
+- name: Select the latest audit directory
+  ansible.builtin.set_fact:
+    openscap_latest_audit_dir: "{{ item.path }}"
+  loop: "{{ openscap_audit_directories.files | sort(attribute='mtime') }}"
+  when: openscap_audit_directories.files | default([]) | length > 0
+
+- name: Set paths for the latest reports
+  ansible.builtin.set_fact:
+    openscap_latest_timestamp: "{{ (openscap_latest_audit_dir | basename) if openscap_latest_audit_dir is defined else '' }}"
+    openscap_latest_arf: "{{ openscap_latest_audit_dir + '/xccdf/report.arf.xml' if openscap_latest_audit_dir is defined else '' }}"
+    openscap_latest_oval: "{{ openscap_latest_audit_dir + '/oval/results.xml' if openscap_latest_audit_dir is defined else '' }}"
+
+- name: Check latest ARF and OVAL reports
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ openscap_latest_arf }}"
+    - "{{ openscap_latest_oval }}"
+  when: item | length > 0
+  register: openscap_report_stats
+

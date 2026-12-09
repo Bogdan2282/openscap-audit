@@ -1,0 +1,9 @@
+---
+- name: Prepare OpenSCAP remediation from latest audit reports
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    openscap_remediate_phase: prepare
+  roles:
+    - openscap_remediate

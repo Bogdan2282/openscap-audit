@@ -1,0 +1,73 @@
+---
+- name: Parse OVAL results with streaming XML analysis
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json
+        import sys
+        import xml.etree.ElementTree as ET
+
+        path = sys.argv[1]
+        root_tag = None
+        counts = {}
+        true_ids = []
+
+        try:
+            for event, element in ET.iterparse(path, events=("start", "end")):
+                if event == "start" and root_tag is None:
+                    root_tag = element.tag
+                if event == "end":
+                    local_name = element.tag.rsplit("}", 1)[-1]
+                    if local_name == "definition":
+                        result = element.attrib.get("result")
+                        if result is not None:
+                            counts[result] = counts.get(result, 0) + 1
+                            if result == "true":
+                                true_ids.append(
+                                    element.attrib.get("definition_id")
+                                    or element.attrib.get("id")
+                                    or ""
+                                )
+                    element.clear()
+        except ET.ParseError as exc:
+            print("Malformed OVAL XML: {}".format(exc), file=sys.stderr)
+            sys.exit(2)
+
+        namespace = (
+            root_tag[1:].split("}", 1)[0]
+            if root_tag and root_tag.startswith("{")
+            else ""
+        )
+        local_root = root_tag.rsplit("}", 1)[-1] if root_tag else ""
+        if namespace != "http://oval.mitre.org/XMLSchema/oval-results-5" or local_root != "oval_results":
+            print(
+                "XML is not an OVAL 5 results document",
+                file=sys.stderr,
+            )
+            sys.exit(3)
+
+        print(json.dumps({
+            "true_count": counts.get("true", 0),
+            "true_definition_ids": [item for item in true_ids if item],
+            "definition_counts": counts,
+        }, ensure_ascii=False))
+      - "{{ openscap_oval_report_path }}"
+  register: openscap_oval_command
+  changed_when: false
+  failed_when: false
+
+- name: Store successful OVAL analysis
+  ansible.builtin.set_fact:
+    openscap_oval_analysis: "{{ openscap_oval_command.stdout | from_json }}"
+  when: openscap_oval_command.rc | default(1) == 0
+
+- name: Record OVAL analysis error
+  ansible.builtin.set_fact:
+    openscap_oval_analysis:
+      true_count: 0
+      true_definition_ids: []
+      definition_counts: {}
+    openscap_oval_analysis_error: "{{ openscap_oval_command.stderr | default('Unable to analyze OVAL XML') }}"
+  when: openscap_oval_command.rc | default(1) != 0

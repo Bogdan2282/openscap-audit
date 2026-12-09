@@ -1,0 +1,91 @@
+---
+- name: Require explicit remediation application approval
+  ansible.builtin.assert:
+    that:
+      - remediation_apply_enabled | bool
+    fail_msg: "Real remediation is disabled. Set remediation_apply_enabled=true for an approved Apply Job."
+
+- name: Validate supported operating systems
+  ansible.builtin.assert:
+    that:
+      - ansible_distribution in ['Ubuntu', 'Debian']
+      - ansible_distribution_major_version in ['24', '12']
+    fail_msg: "APT remediation supports Ubuntu 24.04 and Debian 12 only."
+
+- name: Find latest audit directory for application
+  ansible.builtin.find:
+    paths: "{{ openscap_report_dir }}/{{ inventory_hostname }}"
+    recurse: false
+    file_type: directory
+  register: openscap_apply_audit_directories
+
+- name: Select latest audit directory for application
+  ansible.builtin.set_fact:
+    openscap_apply_latest_dir: "{{ (openscap_apply_audit_directories.files | sort(attribute='mtime') | last).path }}"
+  when: openscap_apply_audit_directories.files | default([]) | length > 0
+
+- name: Check latest OVAL report for application
+  ansible.builtin.stat:
+    path: "{{ openscap_apply_latest_dir }}/oval/results.xml"
+  register: openscap_apply_oval_report
+  when: openscap_apply_latest_dir is defined
+
+- name: Recalculate OVAL remediation candidate status without transferring the XML
+  ansible.builtin.include_tasks: analyze_oval.yml
+  vars:
+    openscap_oval_report_path: "{{ openscap_apply_latest_dir }}/oval/results.xml"
+  when:
+    - openscap_apply_oval_report.stat.exists | default(false)
+    - openscap_apply_oval_report.stat.size | default(0) | int > 0
+
+- name: Store apply-stage OVAL analysis
+  ansible.builtin.set_fact:
+    openscap_apply_oval: "{{ openscap_oval_analysis }}"
+  when: openscap_oval_analysis is defined
+
+- name: Mark OVAL remediation as not applicable when no report was analyzed
+  ansible.builtin.set_fact:
+    openscap_apply_oval:
+      true_count: 0
+      true_definition_ids: []
+      definition_counts: {}
+  when: openscap_apply_oval is not defined
+
+- name: Update APT cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 0
+  when:
+    - oval_apply_enabled | bool
+    - openscap_apply_oval.true_count | int > 0
+  check_mode: "{{ remediation_check_mode | bool }}"
+
+- name: Upgrade installed APT packages
+  ansible.builtin.apt:
+    upgrade: yes
+  when:
+    - oval_apply_enabled | bool
+    - openscap_apply_oval.true_count | int > 0
+  check_mode: "{{ remediation_check_mode | bool }}"
+
+- name: Resolve reviewed XCCDF tasks file on the controller
+  ansible.builtin.set_fact:
+    openscap_reviewed_tasks_file: >-
+      {{
+        lookup(
+          'ansible.builtin.first_found',
+          {
+            'files': [xccdf_apply_tasks_file],
+            'skip': true
+          }
+        )
+      }}
+  when: xccdf_apply_tasks_file | length > 0
+
+- name: Run checked or reviewed XCCDF remediation tasks
+  ansible.builtin.include_tasks:
+    file: "{{ openscap_reviewed_tasks_file }}"
+    apply:
+      check_mode: "{{ remediation_check_mode | bool }}"
+  when:
+    - openscap_reviewed_tasks_file | default('') | length > 0

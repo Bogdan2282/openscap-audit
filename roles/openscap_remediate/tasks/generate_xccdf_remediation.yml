@@ -1,0 +1,65 @@
+---
+- name: Set XCCDF remediation path
+  ansible.builtin.set_fact:
+    openscap_xccdf_playbook: "{{ openscap_remediation_output.path }}/config_remediation.yml"
+    openscap_xccdf_tasks: "{{ openscap_remediation_output.path }}/config_remediation_tasks.yml"
+
+- name: Generate automatic fixes for failed rules
+  ansible.builtin.command:
+    argv:
+      - oscap
+      - xccdf
+      - generate
+      - fix
+      - --fix-type
+      - ansible
+      - --result-id
+      - "{{ openscap_xccdf_analysis.id }}"
+      - --output
+      - "{{ openscap_xccdf_playbook }}"
+      - "{{ openscap_latest_arf }}"
+  register: openscap_xccdf_generate
+  changed_when: openscap_xccdf_generate.rc == 0
+  failed_when: false
+  when: openscap_xccdf_analysis.fail_count | int > 0
+
+- name: Skip XCCDF fix generation when there are no failed rules
+  ansible.builtin.set_fact:
+    openscap_xccdf_generate_skipped: true
+  when: openscap_xccdf_analysis.fail_count | int == 0
+
+- name: Check generated XCCDF playbook
+  ansible.builtin.stat:
+    path: "{{ openscap_xccdf_playbook }}"
+  register: openscap_xccdf_playbook_stat
+  when: openscap_xccdf_analysis.fail_count | int > 0
+
+- name: Read generated XCCDF playbook
+  ansible.builtin.slurp:
+    src: "{{ openscap_xccdf_playbook }}"
+  register: openscap_xccdf_playbook_slurp
+  when:
+    - openscap_xccdf_analysis.fail_count | int > 0
+    - openscap_xccdf_playbook_stat.stat.exists | default(false)
+    - openscap_xccdf_playbook_stat.stat.size | default(0) | int > 0
+
+- name: Validate generated XCCDF YAML
+  ansible.builtin.set_fact:
+    openscap_xccdf_playbook_summary: >-
+      {{
+        (openscap_xccdf_playbook_slurp.content | b64decode)
+        | openscap_playbook_summary
+      }}
+  when:
+    - openscap_xccdf_analysis.fail_count | int > 0
+    - openscap_xccdf_playbook_stat.stat.exists | default(false)
+    - openscap_xccdf_playbook_stat.stat.size | default(0) | int > 0
+
+- name: Mark absent XCCDF remediation playbook
+  ansible.builtin.set_fact:
+    openscap_xccdf_playbook_summary:
+      valid: true
+      has_play: false
+      play_count: 0
+      task_count: 0
+  when: openscap_xccdf_playbook_summary is not defined

@@ -1,0 +1,10 @@
+---
+- name: Mark OVAL remediation candidate status
+  ansible.builtin.set_fact:
+    openscap_oval_remediation_candidate: "{{ openscap_oval_analysis.true_count | int > 0 }}"
+
+- name: Write OVAL summary
+  ansible.builtin.copy:
+    dest: "{{ openscap_remediation_output.path }}/oval-summary.json"
+    mode: '0640'
+    content: "{{ openscap_oval_analysis | to_nice_json }}"
