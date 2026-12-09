@@ -1,5 +1,4 @@
 ---
-# Змінна profile_id надходить із AWX Survey (extra_vars); типове значення — cis_level1_server.
 - name: OpenSCAP audit on Linux targets
   hosts: all
   become: true

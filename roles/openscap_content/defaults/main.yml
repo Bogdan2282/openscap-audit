@@ -1,11 +1,8 @@
 ---
-# Профіль CIS за замовчуванням; значення можна перевизначити через AWX Survey.
 profile_id: "cis_level1_server"
 
-# Базовий каталог для збереження звітів аудиту на цільовому вузлі.
 openscap_report_dir: "/var/log/openscap"
 
-# Каталог для розпакованих вендорських OVAL-файлів на цільовому вузлі.
 oval_cache_dir: "/var/lib/openscap/oval"
 ssg_upstream_version: "0.1.83"
 ssg_archive_checksum: "F27761BDA4DCE380A2D44FC886A58B1CDCFAB9FE72CAA2546227BD44A3A39900"

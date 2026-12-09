@@ -1,5 +1,4 @@
 ---
-# Встановлює пакети OpenSCAP і SCAP-контент для поточного дистрибутива.
 - name: Install OpenSCAP packages for {{ ansible_distribution }}
   ansible.builtin.apt:
     name: "{{ openscap_packages[ansible_distribution] }}"
@@ -10,52 +9,40 @@
   delay: 5
   until: install_result is succeeded
 
-# Створює базовий каталог для звітів аудиту на цільовому вузлі.
 - name: Ensure reports directory exists
   ansible.builtin.file:
     path: "{{ openscap_report_dir }}"
     state: directory
     mode: '0755'
 
-# Створює каталог для розпакованих вендорських OVAL-визначень.
 - name: Ensure OVAL cache directory exists
   ansible.builtin.file:
     path: "{{ oval_cache_dir }}"
     state: directory
     mode: '0755'
 
-# Завантажує стиснений файл OVAL-визначень від постачальника дистрибутива.
 - name: Download vendor OVAL definitions for {{ ansible_distribution }}
   ansible.builtin.get_url:
     url: "{{ oval_definitions_url[ansible_distribution] }}"
     dest: "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
     mode: '0644'
 
-# Розпаковує OVAL-файл. Без creates: — розпакування ідемпотентне,
-# а creates: міг пропустити розпакування, якщо попередній запуск
-# створив порожній файл (наприклад, коли bzip2 ще не був встановлений).
 - name: Extract vendor OVAL definitions
   ansible.builtin.shell:
     cmd: >-
       bzip2 -dc "/tmp/oval-{{ ansible_distribution | lower }}.xml.bz2"
       > "{{ oval_definitions_file }}"
 
-# Виводить перелік встановлених пакетів і шлях до OVAL-файлу.
 - name: Show installed packages and OVAL definitions
   ansible.builtin.debug:
     msg: >-
       Installed packages: {{ openscap_packages[ansible_distribution] }}.
       Downloaded and extracted OVAL definitions to {{ oval_definitions_file }}.
-
-# --- Fallback: завантаження upstream DataStream, якщо пакетний відсутній ---
-
-# Перевіряє, чи пакетний DataStream існує за очікуваним шляхом.
 - name: Check if packaged DataStream exists
   ansible.builtin.stat:
     path: "{{ openscap_datastream_path }}"
   register: ds_packaged
 
-# Якщо пакетного DataStream немає — завантажує upstream SSG із GitHub Releases.
 - name: Download and install upstream DataStream when packaged one is missing
   when: not ds_packaged.stat.exists
   block:
@@ -77,14 +64,12 @@
               if (ssg_archive_checksum is defined and ssg_archive_checksum | length > 0)
               else omit }}
 
-    # Розпаковуємо ВЕСЬ архів (без include), щоб не залежати від його внутрішньої структури
     - name: Extract full SSG archive
       ansible.builtin.unarchive:
         src: "{{ ssg_tmp.path }}/ssg.zip"
         dest: "{{ ssg_tmp.path }}"
         remote_src: true
 
-    # Знаходимо фактичний шлях до потрібного DataStream (він може бути в підкаталозі)
     - name: Find the required DataStream file in the extracted archive
       ansible.builtin.find:
         paths: "{{ ssg_tmp.path }}"
@@ -127,13 +112,11 @@
         state: absent
       when: ssg_tmp is defined and ssg_tmp.path is defined
 
-# Фінальна перевірка: DataStream має існувати після fallback.
 - name: Confirm DataStream is available after fallback
   ansible.builtin.stat:
     path: "{{ openscap_datastream_path }}"
   register: ds_final
 
-# Якщо після fallback файлу все ще немає — явна помилка з підказкою.
 - name: Fail if DataStream still missing after fallback
   ansible.builtin.fail:
     msg: >-

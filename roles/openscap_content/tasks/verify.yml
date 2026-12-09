@@ -1,11 +1,9 @@
 ---
-# Перевіряє наявність DataStream для поточного дистрибутива.
 - name: Check that the DataStream file exists
   ansible.builtin.stat:
     path: "{{ openscap_datastream_path }}"
   register: ds_file
 
-# Зупиняє виконання з підказкою, якщо DataStream потрібно завантажити вручну.
 - name: Fail if DataStream is missing
   ansible.builtin.fail:
     msg: >-
@@ -13,7 +11,6 @@
       Завантажте його вручну з upstream та розмістіть за вказаним шляхом.
   when: not ds_file.stat.exists
 
-# Перевіряє, що вибраний профіль доступний у DataStream.
 - name: Verify profile "{{ profile_id }}" exists in DataStream
   ansible.builtin.command:
     cmd: "oscap info --profile {{ profile_id }} {{ openscap_datastream_path }}"
@@ -21,19 +18,16 @@
   changed_when: false
   failed_when: oscap_info.rc != 0
 
-# Перевіряє наявність розпакованого вендорського OVAL-файлу.
 - name: Check that the OVAL definitions file exists
   ansible.builtin.stat:
     path: "{{ oval_definitions_file }}"
   register: oval_file
 
-# Зупиняє виконання, якщо OVAL-файл відсутній.
 - name: Fail if OVAL definitions are missing
   ansible.builtin.fail:
     msg: "OVAL definitions file {{ oval_definitions_file }} not found on {{ inventory_hostname }}"
   when: not oval_file.stat.exists
 
-# Підтверджує успішну перевірку профілю та наявність OVAL-визначень.
 - name: Show verification results
   ansible.builtin.debug:
     msg: "Profile {{ profile_id }} was found and OVAL definitions are ready."

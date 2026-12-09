@@ -1,10 +1,7 @@
 ---
-# Фіксує час запуску для каталогів звітів цього аудиту.
 - name: Set audit timestamp
   ansible.builtin.set_fact:
     timestamp: "{{ ansible_date_time.iso8601_basic_short }}"
-
-# Створює каталог звітів XCCDF.
 - name: Create XCCDF report directory
   ansible.builtin.file:
     path: "{{ openscap_report_dir }}/{{ inventory_hostname }}/{{ timestamp }}/xccdf"
@@ -12,7 +9,6 @@
     mode: '0755'
   register: xccdf_dir
 
-# Створює каталог звітів OVAL.
 - name: Create OVAL report directory
   ansible.builtin.file:
     path: "{{ openscap_report_dir }}/{{ inventory_hostname }}/{{ timestamp }}/oval"
@@ -20,13 +16,6 @@
     mode: '0755'
   register: oval_dir
 
-# --------------------------------------------------
-# XCCDF-аудит
-# --------------------------------------------------
-
-# Коди 0 (compliant) і 2 (non-compliant) — обидва успішні.
-# rc=2 означає знайдені порушення CIS, тому changed_when: rc == 2,
-# щоб PLAY RECAP показував реальний результат аудиту.
 - name: "Run XCCDF evaluation with profile {{ profile_id }}"
   ansible.builtin.command:
     argv:
@@ -45,7 +34,7 @@
   changed_when: oscap_xccdf.rc == 2
   failed_when: oscap_xccdf.rc not in [0, 2]
 
-# Генерує HTML-звіт XCCDF із готового ARF-файлу.
+
 - name: Generate XCCDF HTML report from ARF
   ansible.builtin.command:
     argv:
@@ -58,7 +47,7 @@
   changed_when: true
   when: oscap_xccdf is succeeded
 
-# Зберігає HTML-звіт у файл.
+
 - name: Save XCCDF HTML report
   ansible.builtin.copy:
     content: "{{ xccdf_html.stdout }}"
@@ -66,7 +55,7 @@
     mode: '0644'
   when: oscap_xccdf is succeeded
 
-# Перевіряє наявність XCCDF-звітів.
+
 - name: Check XCCDF report files
   ansible.builtin.stat:
     path: "{{ item }}"
@@ -75,7 +64,6 @@
     - "{{ xccdf_dir.path }}/report.html"
   register: xccdf_report_files
 
-# Завершує завдання з помилкою, якщо звіт відсутній або порожній.
 - name: Fail if XCCDF reports were not generated
   ansible.builtin.assert:
     that:
@@ -84,21 +72,12 @@
     fail_msg: "XCCDF report was not generated: {{ item.item }}"
   loop: "{{ xccdf_report_files.results }}"
 
-# --------------------------------------------------
-# OVAL-аудит вразливостей
-# --------------------------------------------------
-
-# Копіює файл директив із ролі (контролер) на цільовий вузол.
-# Без цього кроку oscap отримує шлях контролера (role_path),
-# якого немає на target, повертає rc=0, але НЕ створює results.xml.
 - name: Copy OVAL directives to target
   ansible.builtin.copy:
     src: oval-directives.xml
     dest: /tmp/oval-directives.xml
     mode: '0644'
 
-# Коди 0 (compliant) і 2 (non-compliant) — обидва успішні.
-# changed_when: rc == 2 показує знайдені CVE в PLAY RECAP.
 - name: Run OVAL vulnerability evaluation
   ansible.builtin.command:
     argv:
@@ -118,7 +97,7 @@
   changed_when: oscap_oval.rc == 2
   failed_when: oscap_oval.rc not in [0, 2]
 
-# Перевіряє наявність OVAL XML та HTML.
+
 - name: Check OVAL report files
   ansible.builtin.stat:
     path: "{{ item }}"
@@ -127,7 +106,7 @@
     - "{{ oval_dir.path }}/report.html"
   register: oval_report_files
 
-# Завершує завдання з помилкою, якщо OVAL-звіт не створено.
+
 - name: Fail if OVAL reports were not generated
   ansible.builtin.assert:
     that:
@@ -136,12 +115,7 @@
     fail_msg: "OVAL report was not generated: {{ item.item }}"
   loop: "{{ oval_report_files.results }}"
 
-# --------------------------------------------------
-# Збір звітів у артефакти AWX
-# --------------------------------------------------
 
-# awx_job_id — magic-змінна AWX; значення local використовується поза AWX.
-# XCCDF-звіти завжди є і вони невеликі (~20-25 МБ), тому переносимо їх завжди.
 - name: Fetch XCCDF reports to AWX artifacts
   ansible.builtin.fetch:
     src: "{{ item.src }}"
@@ -153,8 +127,6 @@
     - src: "{{ xccdf_dir.path }}/report.html"
       dest: "xccdf-report.html"
 
-# OVAL-звіти можуть бути великими (~146 МБ), тому переносимо
-# з failed_when: false, щоб не валити завдання, якщо файлу немає.
 - name: Fetch OVAL reports to AWX artifacts
   ansible.builtin.fetch:
     src: "{{ item.src }}"
@@ -166,10 +138,6 @@
     - src: "{{ oval_dir.path }}/report.html"
       dest: "oval-report.html"
   failed_when: false
-
-# --------------------------------------------------
-# Підсумкова інформація
-# --------------------------------------------------
 
 - name: Show XCCDF audit result
   ansible.builtin.debug:

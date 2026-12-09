@@ -1,6 +1,4 @@
 ---
-# Порядок етапів важливий: спочатку встановлюються пакети, потім перевіряються
-# DataStream і OVAL, і лише після цього запускається аудит.
 - name: Install OpenSCAP and SCAP content
   ansible.builtin.import_tasks: install.yml
   tags: [install]
