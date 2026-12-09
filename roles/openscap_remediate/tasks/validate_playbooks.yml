@@ -1,3 +1,4 @@
+
 ---
 - name: Extract generated tasks for reviewed application
   ansible.builtin.copy:
@@ -11,6 +12,23 @@
   when:
     - openscap_xccdf_playbook_summary.has_play | default(false)
     - openscap_xccdf_playbook_summary.task_count | default(0) | int > 0
+
+- name: Extract generated variables for reviewed application
+  ansible.builtin.copy:
+    dest: "{{ openscap_xccdf_vars }}"
+    mode: '0640'
+    content: >-
+      {{
+        (
+          (
+            (openscap_xccdf_playbook_slurp.content | b64decode)
+            | from_yaml
+            | first
+          ).vars | default({})
+        ) | to_nice_yaml
+      }}
+  when:
+    - openscap_xccdf_playbook_summary.has_play | default(false)
 
 - name: Run Ansible syntax check on generated XCCDF playbook
   ansible.builtin.command:
@@ -43,6 +61,9 @@
           'generated_task_file': openscap_xccdf_tasks
             if (openscap_xccdf_playbook_summary.task_count | default(0) | int > 0)
             else '',
+          'generated_vars_file': openscap_xccdf_vars
+            if openscap_xccdf_playbook_summary.has_play | default(false)
+            else '',
           'generated_task_count': openscap_xccdf_playbook_summary.task_count | default(0),
           'manual_review_rule_ids': openscap_xccdf_analysis.failed_rule_ids,
           'generation_rc': openscap_xccdf_generate.rc
@@ -66,6 +87,7 @@
   loop:
     - "{{ openscap_xccdf_playbook }}"
     - "{{ openscap_xccdf_tasks }}"
+    - "{{ openscap_xccdf_vars }}"
   register: openscap_generated_xccdf_files
 
 - name: Fetch generated XCCDF files to AWX artifacts
@@ -81,5 +103,6 @@
     msg:
       - "Fail rules: {{ openscap_xccdf_analysis.fail_count }}"
       - "Generated tasks: {{ openscap_xccdf_playbook_summary.task_count | default(0) }}"
+      - "Generated variables: {{ openscap_xccdf_vars }}"
       - "Automatic fix count cannot be mapped exactly to failed rules."
       - "Generated playbook: {{ openscap_xccdf_playbook }}"

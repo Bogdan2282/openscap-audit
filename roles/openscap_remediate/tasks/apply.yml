@@ -89,26 +89,36 @@
 # Автоматичне отримання та застосування XCCDF-виправлень
 # ---------------------------------------------------------------------------
 
-- name: Set generated XCCDF tasks file path
+- name: Set generated XCCDF files paths
   ansible.builtin.set_fact:
     openscap_apply_tasks_source: >-
       {{ openscap_remediation_dir }}/{{ inventory_hostname }}/{{ openscap_apply_latest_dir | basename }}/config_remediation_tasks.yml
+    openscap_apply_vars_source: >-
+      {{ openscap_remediation_dir }}/{{ inventory_hostname }}/{{ openscap_apply_latest_dir | basename }}/config_remediation_vars.yml
 
-- name: Check generated XCCDF tasks file
+- name: Check generated XCCDF files
   ansible.builtin.stat:
-    path: "{{ openscap_apply_tasks_source }}"
+    path: "{{ item }}"
+  loop:
+    - "{{ openscap_apply_tasks_source }}"
+    - "{{ openscap_apply_vars_source }}"
   become: true
-  register: openscap_apply_tasks_stat
+  register: openscap_apply_generated_files
 
-- name: Require generated XCCDF tasks file
+- name: Require generated XCCDF files
   ansible.builtin.assert:
     that:
-      - openscap_apply_tasks_stat.stat.exists | default(false)
-      - openscap_apply_tasks_stat.stat.isreg | default(false)
-      - openscap_apply_tasks_stat.stat.size | default(0) | int > 0
+      - openscap_apply_generated_files.results | length == 2
+      - openscap_apply_generated_files.results[0].stat.exists | default(false)
+      - openscap_apply_generated_files.results[0].stat.isreg | default(false)
+      - openscap_apply_generated_files.results[0].stat.size | default(0) | int > 0
+      - openscap_apply_generated_files.results[1].stat.exists | default(false)
+      - openscap_apply_generated_files.results[1].stat.isreg | default(false)
+      - openscap_apply_generated_files.results[1].stat.size | default(0) | int > 0
     fail_msg: >-
-      Generated XCCDF tasks file is missing or empty:
-      {{ openscap_apply_tasks_source }}
+      Generated XCCDF tasks or variables file is missing or empty.
+      Tasks: {{ openscap_apply_tasks_source }}
+      Variables: {{ openscap_apply_vars_source }}
 
 - name: Fetch and apply generated XCCDF remediation
   block:
@@ -128,6 +138,17 @@
         flat: true
       become: true
 
+    - name: Fetch generated XCCDF variables from target host
+      ansible.builtin.fetch:
+        src: "{{ openscap_apply_vars_source }}"
+        dest: "{{ openscap_controller_tmp.path }}/config_remediation_vars.yml"
+        flat: true
+      become: true
+
+    - name: Load generated XCCDF variables
+      ansible.builtin.include_vars:
+        file: "{{ openscap_controller_tmp.path }}/config_remediation_vars.yml"
+
     - name: Execute generated XCCDF remediation tasks
       ansible.builtin.include_tasks:
         file: "{{ openscap_controller_tmp.path }}/config_remediation_tasks.yml"
@@ -136,7 +157,7 @@
 
   always:
 
-    - name: Remove temporary XCCDF tasks from AWX controller
+    - name: Remove temporary XCCDF files from AWX controller
       ansible.builtin.file:
         path: "{{ openscap_controller_tmp.path }}"
         state: absent

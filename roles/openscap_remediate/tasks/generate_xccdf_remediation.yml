@@ -1,9 +1,9 @@
 ---
 - name: Set XCCDF remediation path
-  ansible.builtin.set_fact:
+    ansible.builtin.set_fact:
     openscap_xccdf_playbook: "{{ openscap_remediation_output.path }}/config_remediation.yml"
     openscap_xccdf_tasks: "{{ openscap_remediation_output.path }}/config_remediation_tasks.yml"
-
+    openscap_xccdf_vars: "{{ openscap_remediation_output.path }}/config_remediation_vars.yml"
 - name: Generate automatic fixes for failed rules
   ansible.builtin.command:
     argv:
