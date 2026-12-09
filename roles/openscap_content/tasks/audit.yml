@@ -56,7 +56,6 @@
     cmd: >-
       oscap oval eval
       --directives {{ role_path }}/files/oval-directives.xml
-      --without-syschar
       --results {{ oval_dir.path }}/results.xml
       {{ oval_definitions_file }}
   environment:
