@@ -13,9 +13,6 @@
       - ansible_distribution_major_version in ['24', '12']
     fail_msg: "APT remediation supports Ubuntu 24.04 and Debian 12 only."
 
-# ---------------------------------------------------------------------------
-# Визначення останнього аудиту
-# ---------------------------------------------------------------------------
 
 - name: Find latest audit directory for application
   ansible.builtin.find:
@@ -39,10 +36,6 @@
     path: "{{ openscap_apply_latest_dir }}/oval/results.xml"
   register: openscap_apply_oval_report
 
-# ---------------------------------------------------------------------------
-# Аналіз OVAL
-# ---------------------------------------------------------------------------
-
 - name: Recalculate OVAL remediation candidate status without transferring the XML
   ansible.builtin.include_tasks: analyze_oval.yml
   vars:
@@ -64,10 +57,6 @@
       definition_counts: {}
   when: openscap_apply_oval is not defined
 
-# ---------------------------------------------------------------------------
-# Застосування OVAL-коригування через APT
-# ---------------------------------------------------------------------------
-
 - name: Update APT cache
   ansible.builtin.apt:
     update_cache: true
@@ -84,10 +73,6 @@
     - oval_apply_enabled | bool
     - openscap_apply_oval.true_count | int > 0
   check_mode: "{{ remediation_check_mode | bool }}"
-
-# ---------------------------------------------------------------------------
-# Автоматичне отримання та застосування XCCDF-виправлень
-# ---------------------------------------------------------------------------
 
 - name: Set generated XCCDF files paths
   ansible.builtin.set_fact:
